@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <style>
+        body { margin: 0; background: #36393f; color: white; font-family: sans-serif; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+        
+        /* LOGIN SCREEN - UNTOUCHED */
+        #login { position: fixed; inset: 0; background: #2f3136; display: flex; justify-content: center; align-items: center; z-index: 100; }
+        .login-card { background: #36393f; padding: 40px 20px; border-radius: 15px; text-align: center; width: 90%; max-width: 400px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+        #nameInp { width: 100%; padding: 18px; font-size: 20px; border-radius: 10px; border: 2px solid #202225; background: #202225; color: white; box-sizing: border-box; margin-bottom: 20px; outline: none; }
+        .join-btn { width: 100%; padding: 18px; background: #5865f2; color: white; border: none; border-radius: 10px; font-size: 18px; font-weight: bold; cursor: pointer; }
+
+        /* CHAT AREA */
+        #chat { display: none; flex: 1; flex-direction: column; height: 100vh; position: relative; }
+        #messages { flex: 1; padding: 15px; overflow-y: auto; background: #36393f; padding-bottom: 100px; }
+        .msg { margin-bottom: 20px; line-height: 1.5; }
+
+        /* @ MENTION MENU */
+        #mentionMenu { position: absolute; bottom: 90px; left: 20px; background: #2f3136; border-radius: 12px; width: 220px; box-shadow: 0 -5px 25px rgba(0,0,0,0.5); display: none; flex-direction: column; overflow: hidden; z-index: 200; border: 1px solid #4f545c; }
+        .mention-item { padding: 12px; cursor: pointer; display: flex; align-items: center; gap: 10px; }
+        .mention-item:hover { background: #5865f2; }
+        .avatar-red { width: 28px; height: 28px; border-radius: 50%; background: #ed4245; }
+
+        /* FLOATING SEND GUI */
+        .bar-container { position: absolute; bottom: 20px; left: 0; right: 0; padding: 0 20px; pointer-events: none; }
+        .bar { display: flex; padding: 8px 12px; background: #40444b; align-items: center; border-radius: 15px; box-shadow: 0 4px 15px rgba(0,0,0,0.4); pointer-events: auto; border: 1px solid rgba(255,255,255,0.05); transition: opacity 0.3s; }
+        #msgInp { flex: 1; padding: 12px; border: none; background: transparent; color: white; outline: none; font-size: 16px; }
+        #send { background: #5865f2; color: white; border: none; width: 42px; height: 42px; border-radius: 10px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+        
+        .bar.disabled { opacity: 0.5; filter: grayscale(1); pointer-events: none; }
+
+        /* NOTIFICATION - UNTOUCHED */
+        #toast { position: fixed; top: 20px; right: -350px; background: #43b581; color: white; padding: 12px 20px; border-radius: 8px; font-size: 14px; font-weight: bold; z-index: 1000; box-shadow: 0 4px 15px rgba(0,0,0,0.3); transition: right 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.3s; opacity: 0; display: flex; align-items: center; gap: 10px; }
+        #toast.show { right: 20px; opacity: 1; }
+        .tick-svg { width: 20px; height: 20px; }
+        .tick-path { stroke: white; stroke-width: 3; fill: none; stroke-dasharray: 50; stroke-dashoffset: 50; }
+        #toast.show .tick-path { animation: drawTick 0.4s forwards 0.3s; }
+        @keyframes drawTick { to { stroke-dashoffset: 0; } }
+
+        /* SCRIPT BOX */
+        .script-container { position: relative; margin-top: 10px; opacity: 0; transition: opacity 0.5s; }
+        .script-box { background: #1e1e1e; padding: 15px; border-radius: 8px; font-family: monospace; color: #ffcb6b; border-left: 4px solid #c792ea; white-space: pre-wrap; font-size: 13px; overflow-x: auto; }
+        .copy-btn { position: absolute; top: 8px; right: 8px; background: #4f545c; color: white; border: none; padding: 5px 10px; border-radius: 4px; font-size: 11px; cursor: pointer; }
+        
+        .typing::after { content: '|'; animation: blink 0.7s infinite; }
+        @keyframes blink { 50% { opacity: 0; } }
+    </style>
+</head>
+<body>
+
+    <div id="login">
+        <div class="login-card">
+            <h1>Welcome to Script Hub</h1>
+            <input type="text" id="nameInp" placeholder="Enter Your Name...">
+            <button class="join-btn" onclick="join()">JOIN SERVER</button>
+        </div>
+    </div>
+
+    <div id="chat">
+        <div style="padding:15px; text-align:center; background:#2f3136; font-weight:bold; border-bottom: 1px solid #232428;"># smart-script-hub</div>
+        <div id="messages"></div>
+        <div class="bar-container">
+            <div class="bar" id="inputGUI">
+                <input type="text" id="msgInp" placeholder="Ask any data or script or code to this guy" autocomplete="off">
+                <button id="send" onclick="send()">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="white"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"></path></svg>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast"><svg class="tick-svg" viewBox="0 0 24 24"><path class="tick-path" d="M4 12l4 4L18 6"></path></svg><span id="toastText">Success join server !</span></div>
+
+    <script>
+        let myUser = "";
+        let isWaitingForApp = false;
+        let pendingType = "";
+        let isTyping = false;
+
+        // RANDOM RESPONSES TO PREVENT REPETITION
+        const idleResponses = [
+            "I'm standing by. What project are we working on?",
+            "System online. Tell me what kind of script you need.",
+            "I'm ready. Just let me know when you want to generate some code.",
+            "Waiting for your command. Need a loading page or a GUI?",
+            "I'm here. You can ask me for code any time."
+        ];
+
+        const msgInp = document.getElementById('msgInp');
+        const inputGUI = document.getElementById('inputGUI');
+
+        function toggleInput(state) {
+            isTyping = state;
+            if (state) {
+                inputGUI.classList.add('disabled');
+                msgInp.disabled = true;
+            } else {
+                inputGUI.classList.remove('disabled');
+                msgInp.disabled = false;
+                msgInp.focus();
+            }
+        }
+
+        function showToast(message) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toastText').innerText = message;
+            toast.classList.remove('show'); 
+            void toast.offsetWidth;
+            toast.classList.add('show');
+            setTimeout(() => { toast.classList.remove('show'); }, 2500);
+        }
+
+        function join() {
+            myUser = document.getElementById('nameInp').value;
+            if(!myUser) return alert("Please type your name!");
+            showToast("Success join server !");
+            document.getElementById('login').style.display = 'none';
+            document.getElementById('chat').style.display = 'flex';
+            addMsg("Guest999", "I'm ready. How can I assist with your development today?", "#ed4245", null, true);
+        }
+
+        function send() {
+            if (isTyping) return;
+            let text = msgInp.value.trim();
+            if(!text) return;
+            
+            addMsg(myUser, text, "#5865f2");
+            msgInp.value = "";
+            toggleInput(true);
+            
+            setTimeout(() => {
+                let query = text.toLowerCase();
+                let code = null;
+                let response = "";
+
+                if (isWaitingForApp) {
+                    isWaitingForApp = false;
+                    response = "System confirmed. I've successfully generated the requested script optimized for " + text + ":";
+                    
+                    if (pendingType === "loading") {
+                        code = "/* Generated Loading Script */\n<div class='loader'></div>\n<style>\n.loader { border: 6px solid #222; border-top: 6px solid #5865f2; border-radius: 50%; width: 50px; height: 50px; animation: spin 1s infinite linear; }\n@keyframes spin { to { transform: rotate(360deg); } }\n</style>";
+                    } else {
+                        code = "\n<div class='box'>\n  <p>Your script for " + text + " is ready.</p>\n</div>";
+                    }
+                    pendingType = ""; 
+                } 
+                else if (query.includes("script") || query.includes("code") || query.includes("make")) {
+                    pendingType = query.includes("loading") ? "loading" : "general";
+                    isWaitingForApp = true;
+                    response = "I can help with that. Which application or web environment are you using for this script? (e.g., Koder, VS Code, or CodePen?)";
+                } 
+                else {
+                    // PICK A RANDOM RESPONSE SO IT DOESN'T REPEAT
+                    response = idleResponses[Math.floor(Math.random() * idleResponses.length)];
+                }
+
+                addMsg("Guest999", response, "#ed4245", code, true);
+            }, 800);
+        }
+
+        function addMsg(name, text, color, codeSnippet = null, isAI = false) {
+            let box = document.getElementById('messages');
+            let m = document.createElement("div");
+            m.className = "msg";
+            let formattedName = `<b style="color:${color}">${name}</b><br>`;
+            let contentSpan = document.createElement("span");
+            
+            m.innerHTML = formattedName;
+            m.appendChild(contentSpan);
+            box.appendChild(m);
+            box.scrollTop = box.scrollHeight;
+
+            if (isAI) {
+                let i = 0;
+                contentSpan.className = "typing";
+                let interval = setInterval(() => {
+                    contentSpan.innerText += text[i];
+                    i++;
+                    box.scrollTop = box.scrollHeight;
+                    if (i >= text.length) {
+                        clearInterval(interval);
+                        contentSpan.className = "";
+                        if(codeSnippet) showCode(m, codeSnippet);
+                        toggleInput(false);
+                    }
+                }, 25);
+            } else {
+                contentSpan.innerText = text;
+                if(codeSnippet) showCode(m, codeSnippet);
+            }
+        }
+
+        function showCode(parent, code) {
+            let cleanCode = code.replace(/</g, "&lt;").replace(/>/g, "&gt;");
+            let div = document.createElement("div");
+            div.className = "script-container";
+            div.innerHTML = `<button class="copy-btn" onclick="copyCode(this)">Copy</button><div class="script-box">${cleanCode}</div>`;
+            parent.appendChild(div);
+            setTimeout(() => div.style.opacity = "1", 100);
+        }
+
+        function copyCode(btn) {
+            const code = btn.nextElementSibling.innerText;
+            navigator.clipboard.writeText(code).then(() => showToast("Text copied"));
+        }
+
+        msgInp.addEventListener("keypress", (e) => { if(e.key === "Enter" && !isTyping) send(); });
+    </script>
+</body>
+</html>
